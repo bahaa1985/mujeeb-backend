@@ -143,7 +143,6 @@ export const logAndNotify = async (params: {
       targetRoles = [TargetRole.ADMIN, TargetRole.USER];
       notification_type=NotificationType.ORDER_REQUEST
       break
-    case "AMBIGIUOS_MESSAGE":
     case "AMBIGUOUS_MESSAGE":
       targetRoles = [TargetRole.ADMIN, TargetRole.USER];
       notification_type = NotificationType.AMBIGUOUS_MESSAGE;

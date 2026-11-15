@@ -293,7 +293,7 @@ export const checkOrderMessageService = async ({
     action: "ORDER_REQUEST",
     metadata: {
       contactNumber: resolvedContactNumber,
-      from_number: resolvedContactNumber,
+      // from_number: resolvedContactNumber,
       contactName: contact?.contact_name || resolvedContactNumber,
       message: message || "New Order Request",
     },
@@ -301,7 +301,7 @@ export const checkOrderMessageService = async ({
   return { success: true };
 };
 
-export const checkAmbigiousMessageService = async ({
+export const checkAmbiguousMessageService = async ({
   pharmacyId,
   contactNumber,
   message,
@@ -324,7 +324,7 @@ export const checkAmbigiousMessageService = async ({
     action: "AMBIGIUOS_MESSAGE",
     metadata: {
       contactNumber: resolvedContactNumber,
-      from_number: resolvedContactNumber,
+      // from_number: resolvedContactNumber,
       contactName: contact?.contact_name || resolvedContactNumber,
       message: message || "New Ambiguous Message",
     },
@@ -371,7 +371,7 @@ export const processWebhookMessageService = async (record: any) => {
       message: typeof record.message === "string" ? record.message : undefined,
     };
     if (messageType === 13) {
-      await checkAmbigiousMessageService(notificationParams);
+      await checkAmbiguousMessageService(notificationParams);
     } else {
       await checkOrderMessageService(notificationParams);
     }

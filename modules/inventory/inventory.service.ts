@@ -12,6 +12,8 @@ export type InventoryUpdateData = {
     quantity?: number;
 };
 
+export type InventoryCreateData = InventoryUpdateData;
+
 export const getInventoryCountByPharmacyId= async(pharmacyId:number)=>{
     try{
         return await prismaClient.inventory.count({
@@ -44,9 +46,9 @@ export const getInventoryPage = async (
         ...(search
             ? {
                 OR: [
-                    { en_name: { contains: search, mode: "insensitive" as const } },
-                    { ar_name: { contains: search, mode: "insensitive" as const } },
-                    { active_material: { contains: search, mode: "insensitive" as const } },
+                    { en_name: { startsWith: search, mode: "insensitive" as const } },
+                    { ar_name: { startsWith: search, mode: "insensitive" as const } },
+                    { active_material: { startsWith: search, mode: "insensitive" as const } },
                 ],
             }
             : {}),
@@ -89,5 +91,17 @@ export const updateInventoryItem = async (
     return prismaClient.inventory.update({
         where: { id: item.id },
         data,
+    });
+};
+
+export const createInventoryItem = async (
+    pharmacyId: number,
+    data: InventoryCreateData,
+) => {
+    return prismaClient.inventory.create({
+        data: {
+            ...data,
+            pharmacy_id: pharmacyId,
+        },
     });
 };

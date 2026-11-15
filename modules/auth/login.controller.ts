@@ -39,7 +39,7 @@ export const userLoginController = async (req: any, res: any) => {
         if (!user) {
             return res.status(401).json({ success: false, message: "Invalid credentials" })
         }
-        const serializedUser = serializeUser(user)
+        const serializedUser = serializeUser(user);
         const token = generateToken(serializedUser)
         res.cookie('token', token, {
             httpOnly: true,
@@ -70,11 +70,10 @@ export const userLoginController = async (req: any, res: any) => {
 export const getCurrentUserController = async (req: any, res: any) => {
     try {
         const user = req.user
-        console.log("Current user from token:", user);
         if (!user) {
             return res.status(401).json({ success: false, message: 'Unauthorized' })
         }
-        res.status(200).json(serializeUser(user))
+        res.status(200).json(serializeUser(user));
     }
     
     catch (error) {

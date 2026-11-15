@@ -1,6 +1,19 @@
 import { prismaClient } from '../../utils/prisma-adapter';
-import { getInventoryCountByPharmacyId, getInventoryPage, updateInventoryItem, type InventoryUpdateData } from './inventory.service';
+import {
+  createInventoryItem,
+  getInventoryCountByPharmacyId,
+  getInventoryPage,
+  updateInventoryItem,
+  type InventoryCreateData,
+  type InventoryUpdateData,
+} from './inventory.service';
 import { logAndNotify } from '../logs/log.service';
+import {
+  completeInventoryItemsWithGemini,
+  InventoryCompletionError,
+  validateInventoryCompletionItems,
+} from './inventory-ai.service';
+import type { Request, Response } from 'express';
 
 // Extend Express Request type to include `user` set by authentication middleware
 declare global {
@@ -20,6 +33,68 @@ const serializeInventory=(inventory:any)=>{
     quantity: inventory.quantity !== null ? parseFloat(String(inventory.quantity)) : null,
   }
 }
+
+const parseOptionalNumber = (value: unknown, field: string): number | null => {
+  if (value === undefined || value === null || value === '') return null;
+  const parsed = typeof value === 'number' ? value : Number(String(value).replace(',', '.'));
+  if (!Number.isFinite(parsed)) throw new InventoryCompletionError(`${field} must be a finite number`, 400);
+  return parsed;
+};
+
+const normalizeUploadRow = (row: unknown, index: number) => {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) {
+    throw new InventoryCompletionError(`rows[${index}] must be an object`, 400);
+  }
+  const source = row as Record<string, unknown>;
+  const rawCode = source.drug_code !== undefined && source.drug_code !== null && source.drug_code !== ''
+    ? source.drug_code
+    : source.code;
+  if (rawCode !== undefined && rawCode !== null && typeof rawCode !== 'string' && typeof rawCode !== 'number') {
+    throw new InventoryCompletionError(`rows[${index}].code must be a string or number`, 400);
+  }
+  const drug_code = rawCode === undefined || rawCode === null ? null : String(rawCode).trim() || null;
+  const price = parseOptionalNumber(source.price, `rows[${index}].price`);
+  const units_count = parseOptionalNumber(source.units_count, `rows[${index}].units_count`);
+  const quantity = parseOptionalNumber(source.quantity, `rows[${index}].quantity`);
+  const ar_name = source.ar_name ?? source.a_name;
+  const en_name = source.en_name ?? source.e_name;
+  const active_material = source.active_material ?? source.active;
+  const stringValue = (value: unknown, field: string) => {
+    if (value === undefined || value === null || value === '') return null;
+    if (typeof value !== 'string' && typeof value !== 'number') {
+      throw new InventoryCompletionError(`rows[${index}].${field} must be a string`, 400);
+    }
+    return String(value).trim() || null;
+  };
+
+  return {
+    drug_code,
+    ar_name: stringValue(ar_name, 'ar_name'),
+    en_name: stringValue(en_name, 'en_name'),
+    price,
+    units_count,
+    quantity: quantity !== null && quantity > 0 ? 1 : 0,
+    active_material: stringValue(active_material, 'active_material'),
+    dosage_form: stringValue(source.dosage_form, 'dosage_form'),
+    drug_type: stringValue(source.drug_type ?? source.type ?? source.unit, 'drug_type'),
+  };
+};
+
+const completeItemsInParallel = async (
+  items: Parameters<typeof completeInventoryItemsWithGemini>[0],
+) => {
+  const batchSize = 25;
+  const maxConcurrentBatches = 4;
+  const results: Awaited<ReturnType<typeof completeInventoryItemsWithGemini>> = [];
+  for (let start = 0; start < items.length; start += batchSize * maxConcurrentBatches) {
+    const batches = Array.from({ length: maxConcurrentBatches }, (_, index) =>
+      items.slice(start + index * batchSize, start + (index + 1) * batchSize),
+    ).filter(batch => batch.length > 0);
+    const completedBatches = await Promise.all(batches.map(batch => completeInventoryItemsWithGemini(batch)));
+    results.push(...completedBatches.flat());
+  }
+  return results;
+};
 // interface DrugCardEntry {
 //   a_name?: string;
 //   e_name?: string;
@@ -39,61 +114,122 @@ export const uploadInventory = async (req: any, res: any) => {
         return res.status(400).json({ success: false, message: 'pharmacy_id not provided' });
       }
 
-      const rows = body.rows as any[];
-      console.log("roes back",rows);
-      
-      if (rows.length === 0) {
+      if (body.rows.length === 0) {
         return res.status(400).json({ success: false, message: 'No rows provided' });
       }
+      if (body.rows.length > 1000) {
+        return res.status(400).json({ success: false, message: 'A maximum of 1000 rows can be uploaded at once' });
+      }
 
+      const rows = (body.rows as unknown[]).map((row, index) => normalizeUploadRow(row, index));
+      const inventoryExists = await getInventoryCountByPharmacyId(pharmacyId) > 0;
+      const existingByCode = new Map<string, { id: bigint }>();
+      if (inventoryExists) {
+        const codes = [...new Set(rows.map(row => row.drug_code).filter((code): code is string => Boolean(code)))];
+        if (codes.length) {
+          const existing = await prismaClient.inventory.findMany({
+            where: { pharmacy_id: pharmacyId, drug_code: { in: codes } },
+            select: { id: true, drug_code: true },
+          });
+          existing.forEach(item => {
+            if (item.drug_code) existingByCode.set(item.drug_code, { id: item.id });
+          });
+        }
+      }
 
-      // Normalize rows to match DB fields — only include columns present in Prisma model
-      const rowsToInsert = rows.map(r => {
-        const ar_name = (r.ar_name ?? r.a_name ?? null) as string | null;
-        const en_name = (r.en_name ?? r.e_name ?? null) as string | null;
-        const price = r.price !== undefined && r.price !== null && r.price !== '' ? parseFloat(String(r.price)) : null;
-        const units_count = r.units_count !== undefined && r.units_count !== null && r.units_count !== '' ? parseFloat(String(r.units_count)) : null;
-        const parsedQuantity = r.quantity !== undefined && r.quantity !== null && r.quantity !== ''
-          ? parseFloat(String(r.quantity))
-          : null;
-        const active = r.active ?? r.active_material ?? null;
-        const drug_type = r.drug_type ?? r.type ?? r.unit ?? null;
-        const dosage_form = r.dosage_form ?? null;
+      const updatesById = new Map<string, { id: bigint; price: number | null; quantity: number }>();
+      const newRows: typeof rows = [];
+      for (const row of rows) {
+        const existingItem = row.drug_code ? existingByCode.get(row.drug_code) : undefined;
+        if (existingItem) {
+          updatesById.set(String(existingItem.id), {
+            id: existingItem.id,
+            price: row.price,
+            quantity: row.quantity,
+          });
+        } else {
+          if (!row.ar_name && !row.en_name && !row.drug_code) {
+            throw new InventoryCompletionError(
+              'A product name or drug code is required for a new item',
+              400,
+            );
+          }
+          newRows.push(row);
+        }
+      }
 
+      const completionItems = newRows.flatMap((row, index) => {
+        const requiresCompletion = !row.ar_name
+          || !row.en_name
+          || !row.dosage_form
+          || row.units_count === null
+          || !row.active_material;
+        return requiresCompletion ? [{
+          index,
+          drug_code: row.drug_code,
+          ar_name: row.ar_name,
+          en_name: row.en_name,
+          dosage_form: row.dosage_form,
+          units_count: row.units_count,
+          active_material: row.active_material,
+        }] : [];
+      });
+      const completionResults = completionItems.length
+        ? await completeItemsInParallel(completionItems)
+        : [];
+      const completionByIndex = new Map(completionResults.map(result => [result.index, result]));
+      const rowsToInsert = newRows.map((row, index) => {
+        const completed = completionByIndex.get(index);
         return {
           pharmacy_id: pharmacyId,
-          ar_name: ar_name ? String(ar_name) : null,
-          en_name: en_name ? String(en_name) : null,
-          price: price === null ? null : price,
-          units_count: units_count === null ? null : units_count,
-          quantity: parsedQuantity !== null && Number.isFinite(parsedQuantity) && parsedQuantity > 0 ? 1 : 0,
-          active_material: active ? String(active) : null,
-          dosage_form: dosage_form ? String(dosage_form) : null,
-          drug_type: drug_type ? String(drug_type) : null,
-
+          drug_code: row.drug_code,
+          ar_name: row.ar_name || completed?.ar_name || null,
+          en_name: row.en_name || completed?.en_name || null,
+          price: row.price,
+          units_count: row.units_count ?? completed?.units_count ?? null,
+          quantity: row.quantity,
+          active_material: row.active_material || completed?.active_material || null,
+          dosage_form: row.dosage_form || completed?.dosage_form || null,
+          drug_type: row.drug_type,
         };
       });
-      // console.log(rowsToInsert[0])
-            await prismaClient.$transaction([
-        prismaClient.inventory.deleteMany({ where: { pharmacy_id: pharmacyId } }),
-        prismaClient.inventory.createMany({ data: rowsToInsert })
-      ]);
+
+      await prismaClient.$transaction(
+        async transaction => {
+          await Promise.all([...updatesById.values()].map(item => transaction.inventory.update({
+            where: { id: item.id },
+            data: { price: item.price, quantity: item.quantity },
+          })));
+          if (rowsToInsert.length) {
+            await transaction.inventory.createMany({ data: rowsToInsert });
+          }
+        },
+        { maxWait: 10_000, timeout: 30_000 },
+      );
 
       logAndNotify({
         userId: req.user?.id ,
         pharmacyId: pharmacyId,
         action: "INVENTORY_UPDATED",
         username: req.user?.username || "System",
-        metadata: { count: rowsToInsert.length }
+        metadata: { inserted: rowsToInsert.length, updated: updatesById.size }
       }).catch(e => console.error(e));
 
-      return res.json({ success: true, message: 'Inventory saved successfully', inserted: rowsToInsert.length });
+      return res.json({
+        success: true,
+        message: 'Inventory saved successfully',
+        inserted: rowsToInsert.length,
+        updated: updatesById.size,
+      });
     }
 
     // If we reached here, the request did not include the expected `rows` array
     return res.status(400).json({ success: false, message: 'Invalid request payload: expected `rows` array in body' });
   }
     catch (dbError: any) {
+    if (dbError instanceof InventoryCompletionError) {
+      return res.status(dbError.statusCode).json({ success: false, message: dbError.message });
+    }
     console.error("NAME:", dbError?.name);
     console.error("MESSAGE:", dbError?.message);
     console.error("STACK:", dbError?.stack);
@@ -106,10 +242,94 @@ export const uploadInventory = async (req: any, res: any) => {
     return res.status(500).json({ success: false, message: 'Failed to save inventory', error: String(dbError) });
   }
 
-  // Fallback: ensure a response is always returned
-  // (should not be reached because above either returns success or a 4xx/5xx response)
-  return res.status(400).json({ success: false, message: 'Invalid request' });
 }
+
+export const completeMissingInventoryItems = async (req: Request, res: Response) => {
+  try {
+    const items = validateInventoryCompletionItems(req.body?.items);
+    const results = await completeItemsInParallel(items);
+    return res.status(200).json({ items: results });
+  } catch (error) {
+    if (error instanceof InventoryCompletionError) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+
+    console.error('Unexpected inventory AI completion error:', error);
+    return res.status(502).json({ message: 'AI inventory completion failed' });
+  }
+};
+
+export const createInventoryItemController = async (req: Request, res: Response) => {
+  const pharmacyId = Number(req.user?.pharmacy_id);
+  if (!Number.isInteger(pharmacyId) || pharmacyId <= 0) {
+    return res.status(401).json({ message: 'Unauthorized' });
+  }
+
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ message: 'A valid inventory item is required' });
+  }
+  const allowedFields = [
+    'en_name', 'ar_name', 'price', 'units_count', 'dosage_form',
+    'drug_type', 'active_material', 'quantity',
+  ] as const;
+  const unsupportedFields = Object.keys(body).filter(
+    field => !allowedFields.includes(field as typeof allowedFields[number]),
+  );
+  if (unsupportedFields.length) {
+    return res.status(400).json({
+      message: `Unsupported or immutable inventory fields: ${unsupportedFields.join(', ')}`,
+    });
+  }
+
+  const data: InventoryCreateData = {};
+  for (const field of allowedFields) {
+    if (!Object.prototype.hasOwnProperty.call(body, field)) continue;
+    const value = body[field];
+    if (field === 'price' || field === 'units_count') {
+      if (value !== null && (typeof value !== 'number' || !Number.isFinite(value))) {
+        return res.status(400).json({ message: `${field} must be a finite number or null` });
+      }
+      data[field] = value;
+      continue;
+    }
+    if (field === 'quantity') {
+      if (value !== 0 && value !== 1) {
+        return res.status(400).json({ message: 'quantity must be 1 (available) or 0 (not available)' });
+      }
+      data.quantity = value;
+      continue;
+    }
+    if (value !== null && typeof value !== 'string') {
+      return res.status(400).json({ message: `${field} must be a string or null` });
+    }
+    data[field] = value === null ? null : value.trim() || null;
+  }
+
+  if (!data.ar_name && !data.en_name) {
+    return res.status(400).json({ message: 'At least one inventory item name is required' });
+  }
+  data.quantity ??= 0;
+
+  try {
+    const item = await createInventoryItem(pharmacyId, data);
+    logAndNotify({
+      userId: req.user?.id,
+      pharmacyId,
+      action: 'INVENTORY_UPDATED',
+      username: req.user?.username || 'System',
+      metadata: { count: 1, inventoryId: String(item.id), operation: 'created' },
+    }).catch(error => console.error(error));
+    return res.status(201).json({
+      success: true,
+      message: 'Inventory item created successfully',
+      data: serializeInventory(item),
+    });
+  } catch (error) {
+    console.error('Error creating inventory item:', error);
+    return res.status(500).json({ message: 'Failed to create inventory item' });
+  }
+};
 
 export const getInventoryCountController = async (req: any, res: any) => {
   try {
