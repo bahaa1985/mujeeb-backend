@@ -66,6 +66,9 @@ export class SubscriptionService {
 
       if (!sub) throw new Error('Subscription not found');
 
+      const renewalDate = sub.bill_due > new Date() ? new Date(sub.bill_due) : new Date();
+      renewalDate.setMonth(renewalDate.getMonth() + 1);
+
     // نقل بيانات الشهر الحالي إلى سجلات الأرشيف
     await prismaClient.monthly_subscription_logs.create({
       data: {
@@ -82,7 +85,7 @@ export class SubscriptionService {
       return prismaClient.subscriptions.update({
         where: { id: subscriptionId, ...(pharmacyId ? { pharmacy_id: pharmacyId } : {}) },
         data: {
-          bill_due: new Date(new Date(sub.bill_due).setMonth(new Date(sub.bill_due).getMonth() + 1)),
+          bill_due: renewalDate,
           messages_used: 0,
           images_used: 0,
           next_month_paid: false,

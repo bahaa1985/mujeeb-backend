@@ -34,6 +34,53 @@ export const getInventoryCountByPharmacyId= async(pharmacyId:number)=>{
     }
 }
 
+export const getInventoryDashboardMetrics = async (pharmacyId: number) => {
+    try {
+        const [outOfStockCount, inventoryLogs] = await Promise.all([
+            prismaClient.inventory.count({
+                where: {
+                    pharmacy_id: pharmacyId,
+                    quantity: { lte: 0 },
+                },
+            }),
+            prismaClient.system_log.findMany({
+                where: {
+                    pharmacy_id: pharmacyId,
+                    action: "INVENTORY_UPDATED",
+                },
+                select: { created_at: true, metadata: true },
+                orderBy: { created_at: "desc" },
+                take: 100,
+            }),
+        ]);
+        const latestUpload = inventoryLogs.find(({ metadata }) =>
+            metadata !== null &&
+            typeof metadata === "object" &&
+            !Array.isArray(metadata) &&
+            ("inserted" in metadata || "updated" in metadata),
+        );
+
+        return {
+            outOfStockCount,
+            lastInventoryUpload: latestUpload?.created_at ?? null,
+        };
+    } catch (error: any) {
+        console.error("Error fetching inventory dashboard metrics:", error);
+        logAndNotify({
+            userId: 0,
+            pharmacyId,
+            action: "APP_ERROR",
+            metadata: {
+                error_title: "Error fetching inventory dashboard metrics",
+                error: error.message,
+                stack: error.stack,
+                context: "getInventoryDashboardMetrics",
+            },
+        }).catch(e => console.error(e));
+        throw error;
+    }
+};
+
 export const getInventoryPage = async (
     pharmacyId: number,
     page: number,

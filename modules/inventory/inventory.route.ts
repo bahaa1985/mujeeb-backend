@@ -5,6 +5,7 @@ import {
   completeMissingInventoryItems,
   createInventoryItemController,
   getInventoryCountController,
+  getInventoryDashboardMetricsController,
   getInventoryListController,
   updateInventoryItemController,
   uploadInventory,
@@ -42,6 +43,8 @@ const aiCompletionRateLimiter = rateLimit({
 // router.post('/upload', upload.single('file'), inventoryController.uploadInventory);
 INVENTORY_ROUTER.post('/upload', uploadRateLimiter, uploadInventory);
 INVENTORY_ROUTER.post('/complete-missing', aiCompletionRateLimiter, completeMissingInventoryItems);
+INVENTORY_ROUTER.get('/dashboard-metrics', getInventoryDashboardMetricsController);
+INVENTORY_ROUTER.get('/dashboard-metrics/:pharmacyId', getInventoryDashboardMetricsController);
 INVENTORY_ROUTER.get('/', getInventoryListController);
 INVENTORY_ROUTER.post('/', createInventoryItemController);
 INVENTORY_ROUTER.patch('/update/:id', updateInventoryItemController);

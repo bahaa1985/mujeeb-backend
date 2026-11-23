@@ -9,6 +9,7 @@ import {
   getOrderMessageCountByPharmacyService,
   updateMessageService,
   processWebhookMessageService,
+  getMostRequestedItemService,
 } from "./messages.service";
 import { prismaClient } from "../../utils/prisma-adapter";
 
@@ -141,6 +142,22 @@ export const getOrderMessageCountByPharmacyController = async (req: any, res: an
     res.status(200).json(count);
   } catch (error) {
     res.status(500).json({ message: "Error counting pharmacy order messages", error });
+  }
+};
+
+export const getMostRequestedItemController = async (req: any, res: any) => {
+  const pharmacyId = Number(req.user?.role_id) === 1
+    ? Number(req.params.pharmacyId || req.user?.pharmacy_id)
+    : Number(req.user?.pharmacy_id);
+  if (!Number.isInteger(pharmacyId) || pharmacyId <= 0) {
+    return res.status(400).json({ message: "Valid pharmacy ID is required" });
+  }
+
+  try {
+    const item = await getMostRequestedItemService(pharmacyId);
+    return res.status(200).json(item);
+  } catch (error) {
+    return res.status(500).json({ message: "Error fetching most requested item", error });
   }
 };
 

@@ -32,6 +32,7 @@ model inventory {
   active_material String?     @db.VarChar
   quantity        Float?      @default(0)
   pharmacies      pharmacies? @relation(fields: [pharmacy_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  drugsInquiries    drugs_inquiries[]
 }
 
 model notification {
@@ -88,6 +89,7 @@ model messages {
   from_number       String        @db.VarChar
   to_number         String        @db.VarChar
   log               String        @db.VarChar
+  extracted_drugs   Json?         @db.JsonB()
   image_url         String?       @db.VarChar
   album_id          String?       @db.VarChar
   confidence        Float?        @db.Real
@@ -121,6 +123,16 @@ model pharmacies {
   subsriptions     subscriptions[]
   system_logs      system_log[]
   users            users[]
+  drugInquiries     drugs_inquiries[]
+}
+
+model drugs_inquiries{
+  id BigInt @id @default(autoincrement())
+  drug_id BigInt 
+  pharmacy_id Int
+  created_at  DateTime       @default(now()) @db.Timestamptz(6)
+  drugs inventory @relation(fields: [drug_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  pharmacies pharmacies @relation(fields: [pharmacy_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 
 /// This model contains row level security and requires additional setup for migrations. Visit https://pris.ly/d/row-level-security for more info.
@@ -148,8 +160,8 @@ model users {
   fcm_token       String[]       @default([])
   instance_status String?        @db.VarChar
   role_id         Int
-  failed_attempts Int       @default(0)
-  lockout_until   DateTime? @db.Timestamptz(6)
+  failed_attempts Int            @default(0)
+  lockout_until   DateTime?      @db.Timestamptz(6)
   contacts        contacts[]
   notifications   notification[]
   pharmacies      pharmacies     @relation(fields: [pharmacy_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -189,7 +201,7 @@ model blocked_contacts {
   contact_number       String    @id @db.VarChar
   ten_minutes_messages Int?
   daily_messages       Int?
-  pharmacy_id Int?
+  pharmacy_id          Int?
   blocked              Boolean   @default(false)
   blocked_until        DateTime? @db.Timestamptz(6)
   alerted              Boolean   @default(false)
@@ -265,3 +277,4 @@ enum PlanState {
   EXPIRED
   CANCELED
 }
+

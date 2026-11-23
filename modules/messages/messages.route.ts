@@ -8,6 +8,7 @@ import {
   getPharmacyMessagesCountController,
   getOrderMessageCountByUserMobileController,
   getOrderMessageCountByPharmacyController,
+  getMostRequestedItemController,
   updateMessageController,
   handleWebhookController,
 } from "./messages.controller";
@@ -27,6 +28,8 @@ MESSAGES_ROUTER.get('/count/user/:userNumber', getUserMessagesCountController);
 MESSAGES_ROUTER.get('/count/pharmacy/:pharmacyId', getPharmacyMessagesCountController);
 MESSAGES_ROUTER.get('/orders/count/user/:mobile', getOrderMessageCountByUserMobileController);
 MESSAGES_ROUTER.get('/orders/count/pharmacy/:pharmacyId', getOrderMessageCountByPharmacyController);
+MESSAGES_ROUTER.get('/most-requested-item', getMostRequestedItemController);
+MESSAGES_ROUTER.get('/most-requested-item/:pharmacyId', getMostRequestedItemController);
 MESSAGES_ROUTER.post('/new', createMessageController);
 MESSAGES_ROUTER.patch('/:id', updateMessageController);
 

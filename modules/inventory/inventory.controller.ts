@@ -2,6 +2,7 @@ import { prismaClient } from '../../utils/prisma-adapter';
 import {
   createInventoryItem,
   getInventoryCountByPharmacyId,
+  getInventoryDashboardMetrics,
   getInventoryPage,
   updateInventoryItem,
   type InventoryCreateData,
@@ -344,6 +345,26 @@ export const getInventoryCountController = async (req: any, res: any) => {
     res.status(500).json({ message: 'Error fetching inventory', error });
   }
 }
+
+export const getInventoryDashboardMetricsController = async (req: any, res: any) => {
+  const pharmacyId = Number(req.user?.role_id) === 1
+    ? Number(req.params.pharmacyId || req.user?.pharmacy_id)
+    : Number(req.user?.pharmacy_id);
+  if (!Number.isInteger(pharmacyId) || pharmacyId <= 0) {
+    return res.status(400).json({ message: 'Valid pharmacy ID is required' });
+  }
+
+  try {
+    const metrics = await getInventoryDashboardMetrics(pharmacyId);
+    return res.status(200).json({
+      ...metrics,
+      lastInventoryUpload: metrics.lastInventoryUpload?.toISOString() ?? null,
+    });
+  } catch (error) {
+    console.error('Error fetching inventory dashboard metrics:', error);
+    return res.status(500).json({ message: 'Error fetching inventory dashboard metrics' });
+  }
+};
 
 export const getInventoryListController = async (req: any, res: any) => {
   try {

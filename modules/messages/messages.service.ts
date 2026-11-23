@@ -380,3 +380,43 @@ export const processWebhookMessageService = async (record: any) => {
     throw error;
   }
 };
+
+export const getMostRequestedItemService = async (pharmacyId: number) => {
+  try {
+    const inquiries = await prismaClient.drugs_inquiries.findMany({
+      where: { pharmacy_id: pharmacyId },
+      include: { drugs: true },
+    });
+
+    const itemCounts = new Map<string, { inventory: typeof inquiries[number]["drugs"]; count: number }>();
+    for (const inquiry of inquiries) {
+      if (!inquiry.drugs) continue;
+
+      const key = inquiry.drug_id.toString();
+      const current = itemCounts.get(key);
+      itemCounts.set(key, {
+        inventory: inquiry.drugs,
+        count: (current?.count ?? 0) + 1,
+      });
+    }
+
+    let mostRequested: { inventory: typeof inquiries[number]["drugs"]; count: number } | null = null;
+    for (const item of itemCounts.values()) {
+      if (!mostRequested || item.count > mostRequested.count) mostRequested = item;
+    }
+    if (!mostRequested) return null;
+
+    const inventory = mostRequested.inventory;
+    return {
+      ...inventory,
+      id: inventory.id.toString(),
+      pharmacy_id: inventory.pharmacy_id,
+      price: inventory.price !== null ? parseFloat(inventory.price.toString()) : null,
+      name: inventory.en_name?.trim() || inventory.ar_name?.trim() || inventory.drug_code?.trim() || "",
+      count: mostRequested.count,
+    };
+  } catch (error: any) {
+    console.error("Error in getMostRequestedItemService:", error);
+    throw error;
+  }
+};

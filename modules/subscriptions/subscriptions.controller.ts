@@ -81,6 +81,7 @@ export class SubscriptionController {
 
   private getTenantPharmacyId(req: Request) {
     const user = (req as any).user;
-    return Number(user.role_id) === 1 ? undefined : Number(user.pharmacy_id);
+    console.log("User role and pharmacy_id:", user);
+    return Number(user.role_id) === 4 ? undefined : Number(user.pharmacy_id);
   }
 }

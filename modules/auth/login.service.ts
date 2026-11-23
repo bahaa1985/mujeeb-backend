@@ -85,7 +85,6 @@ export const userLoginService = async (mobile: string, password: string) => {
             throw error;
         }
 
-        console.error("Error during user login: check login data", error)
         const failedUser = await prismaClient.users.findUnique({
             where: { mobile },
             select: { id: true, pharmacy_id: true }
