@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prismaClient } from '../../utils/prisma-adapter';
 import {
   createInventoryItem,
@@ -140,7 +141,7 @@ export const uploadInventory = async (req: any, res: any) => {
 
       const updatesById = new Map<string, { id: bigint; price: number | null; quantity: number }>();
       const newRows: typeof rows = [];
-      for (const row of rows) {
+      for (const [index, row] of rows.entries()) {
         const existingItem = row.drug_code ? existingByCode.get(row.drug_code) : undefined;
         if (existingItem) {
           updatesById.set(String(existingItem.id), {
@@ -149,6 +150,12 @@ export const uploadInventory = async (req: any, res: any) => {
             quantity: row.quantity,
           });
         } else {
+          if (inventoryExists && row.drug_code && !row.ar_name && !row.en_name) {
+            throw new InventoryCompletionError(
+              `rows[${index}].drug_code did not match an inventory item; refusing to insert a code-only row`,
+              400,
+            );
+          }
           if (!row.ar_name && !row.en_name && !row.drug_code) {
             throw new InventoryCompletionError(
               'A product name or drug code is required for a new item',
@@ -195,12 +202,21 @@ export const uploadInventory = async (req: any, res: any) => {
         };
       });
 
+      const updates = [...updatesById.values()];
       await prismaClient.$transaction(
         async transaction => {
-          await Promise.all([...updatesById.values()].map(item => transaction.inventory.update({
-            where: { id: item.id },
-            data: { price: item.price, quantity: item.quantity },
-          })));
+          if (updates.length) {
+            const values = Prisma.join(updates.map(item => Prisma.sql`
+              (${item.id}::bigint, ${item.price}::numeric, ${item.quantity}::double precision)
+            `));
+            await transaction.$executeRaw(Prisma.sql`
+              UPDATE "inventory" AS inventory
+              SET "price" = updates."price", "quantity" = updates."quantity"
+              FROM (VALUES ${values}) AS updates("id", "price", "quantity")
+              WHERE inventory."id" = updates."id"
+                AND inventory."pharmacy_id" = ${pharmacyId}
+            `);
+          }
           if (rowsToInsert.length) {
             await transaction.inventory.createMany({ data: rowsToInsert });
           }
@@ -213,7 +229,8 @@ export const uploadInventory = async (req: any, res: any) => {
         pharmacyId: pharmacyId,
         action: "INVENTORY_UPDATED",
         username: req.user?.username || "System",
-        metadata: { inserted: rowsToInsert.length, updated: updatesById.size }
+        metadata: { inserted: rowsToInsert.length, updated: updatesById.size },
+        notify: body.notify !== false,
       }).catch(e => console.error(e));
 
       return res.json({

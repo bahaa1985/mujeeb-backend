@@ -176,7 +176,7 @@ export const createMessageService = async ({
     // if(!evolution_message || evolution_message.status !== "success"){
     //   throw new Error("Failed to send message via Evolution API");
     // }
-    // console.log("evo object",evolution_message)
+    console.log("evo object",evolution_message)
     original_id = evolution_message.key.id.toString();
     log = evolution_message.status;
     const newMessage = await prismaClient.messages.create({
@@ -218,7 +218,7 @@ export const createMessageService = async ({
 
     return newMessage;
   } catch (error: any) {
-    console.error("Error creating message:", error);
+    console.error("Error creating message:", error as Error);
     logAndNotify({
         userId: 0,
         pharmacyId: pharmacyId,

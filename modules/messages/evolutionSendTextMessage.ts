@@ -2,7 +2,7 @@ import { JsonObject } from "@prisma/client/runtime/client";
 
 export const sendTextMessage = async(clientNumber: string,message:string,instance_name:string):Promise<any>=>{
     try{
-        const response = await fetch(`http://72.61.110.16:8080/message/sendText/${instance_name}`, {
+        const response = await fetch(`${process.env.EVOLUTION_URL}/message/sendText/${instance_name}`, {
             method: 'POST',
             headers: {
                 "Content-Type": "application/json",

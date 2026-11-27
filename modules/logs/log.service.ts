@@ -100,8 +100,9 @@ export const logAndNotify = async (params: {
   metadata?: any;
   locale?: 'en' | 'ar';
   username?: string;
+  notify?: boolean;
 }) => {
-  const { userId, pharmacyId, action, metadata, locale = 'ar', username = '' } = params;
+  const { userId, pharmacyId, action, metadata, locale = 'ar', username = '', notify = true } = params;
 
   let resolvedPharmacyId = pharmacyId;
   if (resolvedPharmacyId == null && userId > 0) {
@@ -116,7 +117,7 @@ export const logAndNotify = async (params: {
   await createLog({ userId, pharmacyId: resolvedPharmacyId, action, metadata });
 
   // Application errors are stored for diagnostics but are not user notifications.
-  if (action === "APP_ERROR") return;
+  if (action === "APP_ERROR" || !notify) return;
 
   // 2. Determine Target Roles
   let targetRoles: TargetRole[] = [];
