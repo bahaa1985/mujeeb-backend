@@ -4,6 +4,7 @@ import {
   createInventoryItem,
   getInventoryCountByPharmacyId,
   getInventoryDashboardMetrics,
+  getInventoryItemByDrugCode,
   getInventoryPage,
   updateInventoryItem,
   type InventoryCreateData,
@@ -414,6 +415,26 @@ export const getInventoryListController = async (req: any, res: any) => {
   } catch (error) {
     console.error('Error fetching inventory list:', error);
     return res.status(500).json({ message: 'Error fetching inventory' });
+  }
+};
+
+export const getInventoryItemByDrugCodeController = async (req: Request, res: Response) => {
+  const pharmacyId = Number(req.user?.pharmacy_id);
+  if (!Number.isInteger(pharmacyId) || pharmacyId <= 0) {
+    return res.status(401).json({ message: 'Unauthorized' });
+  }
+
+  const drugCode = typeof req.query.drug_code === 'string' ? req.query.drug_code.trim() : '';
+  if (!drugCode || drugCode.length > 100) {
+    return res.status(400).json({ message: 'A drug code of 1 to 100 characters is required' });
+  }
+
+  try {
+    const item = await getInventoryItemByDrugCode(pharmacyId, drugCode);
+    return res.status(200).json({ data: item ? serializeInventory(item) : null });
+  } catch (error) {
+    console.error('Error searching inventory by drug code:', error);
+    return res.status(500).json({ message: 'Error searching inventory by drug code' });
   }
 };
 

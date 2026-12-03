@@ -124,6 +124,18 @@ export const getInventoryPage = async (
     };
 };
 
+export const getInventoryItemByDrugCode = async (
+    pharmacyId: number,
+    drugCode: string,
+) => {
+    return prismaClient.inventory.findFirst({
+        where: {
+            pharmacy_id: pharmacyId,
+            drug_code: drugCode,
+        },
+    });
+};
+
 export const updateInventoryItem = async (
     id: bigint,
     pharmacyId: number,
