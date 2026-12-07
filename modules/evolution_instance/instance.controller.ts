@@ -6,13 +6,32 @@ import express from 'express'
 export const EVOLUTION_INSTANCE_ROUTER = express.Router()
 
 export const createInstanceController = async (req: any, res: any) => {
-    const user_id = Number(req.user?.role_id) === 1 ? Number(req.body.user_id || req.user.id) : Number(req.user?.id)
+    const requesterRoleId = Number(req.user?.role_id)
+    const user_id = Number(req.body.user_id ?? req.user?.id)
     const { instance_name } = req.body
-    const user = Number(req.user?.role_id) === 1
+    if (!Number.isInteger(user_id) || typeof instance_name !== 'string' || !instance_name.trim()) {
+        return res.status(400).json({ message: 'Invalid instance details' })
+    }
+    const isPlatformAdmin = requesterRoleId === 1
+    const isSelf = user_id === Number(req.user?.id)
+    if (!isPlatformAdmin && !isSelf && requesterRoleId !== 2) {
+        return res.status(403).json({ message: 'Forbidden' })
+    }
+    const user = isPlatformAdmin
         ? await prismaClient.users.findUnique({ where: { id: user_id } })
-        : req.user
+        : isSelf
+            ? req.user
+            : await prismaClient.users.findFirst({
+                where: {
+                    id: user_id,
+                    pharmacy_id: Number(req.user?.pharmacy_id),
+                    role_id: 3,
+                },
+            })
     const mobile = Number(req.user?.role_id) === 1 ? req.body.mobile || user?.mobile : user?.mobile
-    if (!user || !instance_name || !mobile) return res.status(400).json({ message: 'Invalid instance details' })
+    if (!user || !mobile) {
+        return res.status(400).json({ message: 'Invalid instance details' })
+    }
     try {
         const result = await createEvolutionInstanceService(user_id,instance_name,mobile)
         await setWebhookEvolutionService(instance_name)
