@@ -1,4 +1,13 @@
-import { createUserService, updateUserService, getAllUsersService, deactivateUserService, updateUserFCMTokenService } from "./user.service";
+import {
+    createUserService,
+    updateUserService,
+    getAllUsersService,
+    deactivateUserService,
+    updateUserFCMTokenService,
+    getUserLimitSnapshot,
+    UserLimitError,
+} from "./user.service";
+import { setAuthCookie } from "../../utils/jwt";
 
 // Helper function to convert bigint to string for JSON serialization
 const serializeUser = (user: any) => {
@@ -10,6 +19,24 @@ const serializeUser = (user: any) => {
         pharmacy_id: Number(user.pharmacy_id)
     }
 }
+
+const serializeUserWithLimits = (user: any, limits: Awaited<ReturnType<typeof getUserLimitSnapshot>>) => ({
+    ...serializeUser(user),
+    ...limits,
+});
+
+const syncAdminSession = (req: any, res: any, limits: Awaited<ReturnType<typeof getUserLimitSnapshot>>) => {
+    if (Number(req.user?.role_id) === 2) {
+        setAuthCookie(res, { ...req.user, ...limits });
+    }
+};
+
+const sendMutationError = (res: any, error: unknown, fallbackMessage: string) => {
+    if (error instanceof UserLimitError) {
+        return res.status(403).json({ code: error.code, message: error.message });
+    }
+    return res.status(500).json({ message: fallbackMessage, error });
+};
 
 export const createUserController = async (req: any, res: any) => {
     const { username, password, mobile, role_id } = req.body
@@ -25,10 +52,12 @@ export const createUserController = async (req: any, res: any) => {
         : Number(req.user?.pharmacy_id)
     try {
         const newUser = await createUserService(username, password, mobile, role_id, pharmacy_id, "/public/avatar.png")
-        res.status(201).json(serializeUser(newUser))
+        const limits = await getUserLimitSnapshot(newUser.pharmacy_id);
+        syncAdminSession(req, res, limits);
+        res.status(201).json(serializeUserWithLimits(newUser, limits));
     }
     catch (error) {
-        res.status(500).json({ message: "Error creating user", error })
+        sendMutationError(res, error, "Error creating user");
     }
 }
 
@@ -59,10 +88,12 @@ export const updateUserController = async (req: any, res: any) => {
     }
     try {
         const updatedUser = await updateUserService(id, updateData, pharmacyId)
-        res.status(200).json(serializeUser(updatedUser))
+        const limits = await getUserLimitSnapshot(updatedUser.pharmacy_id);
+        syncAdminSession(req, res, limits);
+        res.status(200).json(serializeUserWithLimits(updatedUser, limits));
     }
     catch (error) {
-        res.status(500).json({ message: "Error updating user", error })
+        sendMutationError(res, error, "Error updating user");
     }
 }
 
@@ -90,10 +121,12 @@ export const deactivateUserController = async (req: any, res: any) => {
     try {
         const pharmacyId = Number(req.user?.role_id) === 1 ? undefined : Number(req.user?.pharmacy_id)
         const deactivatedUser = await deactivateUserService(id, pharmacyId)
-        res.status(200).json(serializeUser(deactivatedUser))
+        const limits = await getUserLimitSnapshot(deactivatedUser.pharmacy_id);
+        syncAdminSession(req, res, limits);
+        res.status(200).json(serializeUserWithLimits(deactivatedUser, limits));
     }
     catch (error) {
-        res.status(500).json({ message: "Error deactivating user", error })
+        sendMutationError(res, error, "Error deactivating user");
     }
 }
 

@@ -15,7 +15,8 @@ async function main() {
                 prescription_reader_100:false,
                 order_notification:true,
                 basic_dashboard:true,
-                advanced_dashboard:false
+                advanced_dashboard:false,
+                max_users: 1,
             },
             {
                 name: 'Basic',
@@ -27,6 +28,7 @@ async function main() {
                 order_notification: false,
                 basic_dashboard: true,
                 advanced_dashboard: false,
+                max_users: 2,
             },
             {
                 name: 'Pro',
@@ -38,6 +40,7 @@ async function main() {
                 order_notification: true,
                 basic_dashboard: true,
                 advanced_dashboard: true,
+                max_users: 4,
             },
             {
                 name: 'elite',
@@ -49,6 +52,7 @@ async function main() {
                 order_notification: true,
                 basic_dashboard: true,
                 advanced_dashboard: true,
+                max_users: 5,
             },
         ],
         skipDuplicates: true, // لتجنب الأخطاء إذا كانت البيانات موجودة بالفعل

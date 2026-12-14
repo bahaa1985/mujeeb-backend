@@ -217,6 +217,7 @@ model plans {
   basic_dashboard    Boolean         @default(true)
   advanced_dashboard Boolean         @default(false)
   images_limit       Int             @default(0)
+  max_users          Int             @default(1)
   subscriptions      subscriptions[]
 }
 

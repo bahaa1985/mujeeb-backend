@@ -43,16 +43,31 @@ export const createInstanceController = async (req: any, res: any) => {
 
 export const getPairingCodeController = async (req: any, res: any) => {
     const { instance_name } = req.query
-    const owner = await prismaClient.users.findFirst({
-        where: {
-            instance_name,
-            ...(Number(req.user?.role_id) === 1 ? {} : { id: Number(req.user?.id), pharmacy_id: Number(req.user?.pharmacy_id) }),
-        },
-        select: { id: true },
+    if (typeof instance_name !== 'string' || !instance_name.trim()) {
+        return res.status(400).json({ message: 'instance_name query parameter is required' })
+    }
+
+    const requesterId = Number(req.user?.id)
+    if (!Number.isInteger(requesterId)) return res.status(403).json({ message: 'Forbidden' })
+
+    const requester = await prismaClient.users.findUnique({
+        where: { id: requesterId },
+        select: { role_id: true, pharmacy_id: true },
     })
-    if (!owner) return res.status(403).json({ message: 'Forbidden' })
+    if (!requester) return res.status(403).json({ message: 'Forbidden' })
+
+    if (Number(requester.role_id) === 2) {
+        const owner = await prismaClient.users.findFirst({
+            where: { instance_name, pharmacy_id: requester.pharmacy_id },
+            select: { id: true },
+        })
+        if (!owner) return res.status(403).json({ message: 'Forbidden' })
+    } else if (Number(requester.role_id) !== 1) {
+        return res.status(403).json({ message: 'Forbidden' })
+    }
+
     try {
-        const result = await getPairingCodeEvolutionService(instance_name as string)
+        const result = await getPairingCodeEvolutionService(instance_name)
         res.status(200).json(result)
 
     } catch (error: any) {

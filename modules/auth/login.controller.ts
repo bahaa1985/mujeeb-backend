@@ -1,5 +1,6 @@
 import { LoginError, userLoginService } from "./login.service";
-import { generateToken } from "../../utils/jwt";
+import { getUserLimitSnapshot } from "../user/user.service";
+import { setAuthCookie } from "../../utils/jwt";
 
 const serializeUser = (user: any) => {
     const {
@@ -39,15 +40,11 @@ export const userLoginController = async (req: any, res: any) => {
         if (!user) {
             return res.status(401).json({ success: false, message: "Invalid credentials" })
         }
-        const serializedUser = serializeUser(user);
-        const token = generateToken(serializedUser)
-        res.cookie('token', token, {
-            httpOnly: true,
-            secure: true,
-            sameSite: 'none',
-            path: '/',
-            maxAge: 30 * 24 * 60 * 60 * 1000 // 30 يوم بالميللي ثانية,
-        })
+        const limits = Number(user.role_id) === 2
+            ? await getUserLimitSnapshot(Number(user.pharmacy_id))
+            : {};
+        const serializedUser = { ...serializeUser(user), ...limits };
+        const token = setAuthCookie(res, serializedUser);
         return res.status(200).json({
             success: true,
             user: serializedUser,
@@ -73,7 +70,10 @@ export const getCurrentUserController = async (req: any, res: any) => {
         if (!user) {
             return res.status(401).json({ success: false, message: 'Unauthorized' })
         }
-        res.status(200).json(serializeUser(user));
+        const limits = Number(user.role_id ?? user.roleId) === 2
+            ? await getUserLimitSnapshot(Number(user.pharmacy_id ?? user.pharmacyId))
+            : {};
+        res.status(200).json({ ...serializeUser(user), ...limits });
     }
     
     catch (error) {
