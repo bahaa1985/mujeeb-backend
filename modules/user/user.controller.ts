@@ -40,18 +40,22 @@ const sendMutationError = (res: any, error: unknown, fallbackMessage: string) =>
 
 export const createUserController = async (req: any, res: any) => {
     const { username, password, mobile, role_id } = req.body
+    const roleId = Number(role_id);
+    if (role_id === undefined || role_id === null || role_id === '' || !Number.isInteger(roleId)) {
+        return res.status(400).json({ message: 'Invalid role_id' });
+    }
     const requesterRoleId = Number(req.user?.role_id);
-    if (requesterRoleId === 3 || (requesterRoleId === 2 && Number(role_id) !== 3)) {
+    if (requesterRoleId === 3 || (requesterRoleId === 2 && roleId !== 3)) {
         return res.status(403).json({ message: 'Forbidden' });
     }
-    if (Number(req.user?.role_id) !== 1 && Number(role_id) === 1) {
+    if (Number(req.user?.role_id) !== 1 && roleId === 1) {
         return res.status(403).json({ message: 'Forbidden' });
     }
     const pharmacy_id = Number(req.user?.role_id) === 1
         ? Number(req.body.pharmacy_id || req.user?.pharmacy_id)
         : Number(req.user?.pharmacy_id)
     try {
-        const newUser = await createUserService(username, password, mobile, role_id, pharmacy_id, "/public/avatar.png")
+        const newUser = await createUserService(username, password, mobile, roleId, pharmacy_id, "/public/avatar.png")
         const limits = await getUserLimitSnapshot(newUser.pharmacy_id);
         syncAdminSession(req, res, limits);
         res.status(201).json(serializeUserWithLimits(newUser, limits));
@@ -64,6 +68,10 @@ export const createUserController = async (req: any, res: any) => {
 export const updateUserController = async (req: any, res: any) => {
     const { id } = req.params
     const { username, password, mobile, role_id, is_active, ai_mode, avatar } = req.body
+    const roleId = role_id === undefined ? undefined : Number(role_id);
+    if (role_id !== undefined && (role_id === null || role_id === '' || !Number.isInteger(roleId))) {
+        return res.status(400).json({ message: 'Invalid role_id' });
+    }
     const requesterRoleId = Number(req.user?.role_id);
     if (requesterRoleId === 3) {
         if (Number(id) !== Number(req.user?.id) || role_id !== undefined || is_active !== undefined || req.body.pharmacy_id !== undefined) {
@@ -75,7 +83,7 @@ export const updateUserController = async (req: any, res: any) => {
     if (username) updateData.username = username
     if (password) updateData.password = password
     if (mobile) updateData.mobile = mobile
-    if (role_id && (Number(req.user?.role_id) === 1 || Number(role_id) !== 1)) updateData.role_id = role_id
+    if (role_id && (Number(req.user?.role_id) === 1 || roleId !== 1)) updateData.role_id = roleId
     if (Number(req.user?.role_id) === 1 && req.body.pharmacy_id) updateData.pharmacy_id = req.body.pharmacy_id
     if (ai_mode !== undefined && ai_mode !== null) {
         updateData.ai_mode = String(ai_mode).toLowerCase() === 'true';
