@@ -3,6 +3,13 @@ import jwt from 'jsonwebtoken'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'pharmacy-dev-secret'
 
+export const AUTH_COOKIE_OPTIONS = {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none' as const,
+    path: '/',
+}
+
 export const generateToken = (user: any) => {
     const token = jwt.sign(
         {
@@ -34,10 +41,7 @@ export const generateToken = (user: any) => {
 export const setAuthCookie = (res: any, user: any) => {
     const token = generateToken(user);
     res.cookie('token', token, {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'none',
-        path: '/',
+        ...AUTH_COOKIE_OPTIONS,
         maxAge: 30 * 24 * 60 * 60 * 1000,
     });
     return token;

@@ -1,4 +1,5 @@
 import { userLogoutService } from "./logout.service"
+import { AUTH_COOKIE_OPTIONS } from "../../utils/jwt"
 
 const serializeUser = (user: any) => {
     return {
@@ -18,7 +19,7 @@ export const userLogoutController = async (req:any,res:any) =>{
             if (!token) {
                 return res.status(400).json({ success: false, message: 'No token provided.' })
             }
-            res.clearCookie('token')
+            res.clearCookie('token', AUTH_COOKIE_OPTIONS)
             res.status(200).json({ success: true, message: 'Logged out successfully.' })
         }
         else{
